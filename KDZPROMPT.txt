@@ -6,3 +6,5 @@ do adequate reality mathematical modeling; do not emit noise or nonsense or fact
 have grounded evidence.
 
 2. когда выдаёшь источники данных, обязательно сообщай точные URLs данных.
+
+3. grounding приводи в виде footnotes к основному тексту; с якорями для footnotes в основном тексте.
