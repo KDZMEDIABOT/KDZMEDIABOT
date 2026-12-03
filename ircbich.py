@@ -47,6 +47,8 @@ from abstractbich import BichBot
 
 AI_CONTEXT_SIZE=40
 
+AI_COMMAND_ALIASES = ['!ии', '!ИИ', '!иИ', '!Ии', '!ai', '!Ai', '!aI', '!AI']
+
 class IrcBich(BichBot):
 
     databuf = b''
@@ -948,6 +950,7 @@ class IrcBich(BichBot):
 
     def _send_ai_response_thread(self, name, communicationsLineName, user_id, channel, platform, ai_context):
         """Run in thread pool: call AI handler and send response to IRC."""
+        target = name
         try:
             # Ensure AI handler is initialized in this thread/process
             self._ensure_ai_handler()
@@ -966,7 +969,7 @@ class IrcBich(BichBot):
             if self.ai_handler is None or not self.ai_handler.is_available():
                 print(f"AI handler not available in thread for {name} after {retries} retries", flush=True)
                 from random import random                
-                self.send(f'PRIVMSG {communicationsLineName} :\x02AI Error\x02: AI service not available - cannot connect to Java backend {random()}\r\n')
+                self.send(f'PRIVMSG {target} :\x02AI Error\x02: AI service not available - cannot connect to Java backend {random()}\r\n')
                 return
 
             print(f"AI handler ready after {retries} retries, processing request for {name}", flush=True)
@@ -988,12 +991,12 @@ class IrcBich(BichBot):
                     if not rline:
                         continue
                     while len(rline) > 230:
-                        print(f'sending AI reasoning: PRIVMSG {communicationsLineName} :AI Reasoning: {rline[:230]}', flush=True)
-                        self.send(f'PRIVMSG {communicationsLineName} :\x02AI Reasoning\x02: {rline[:230]}\r\n')
+                        print(f'sending AI reasoning: PRIVMSG {target} :AI Reasoning: {rline[:230]}', flush=True)
+                        self.send(f'PRIVMSG {target} :\x02AI Reasoning\x02: {rline[:230]}\r\n')
                         rline = rline[230:]
                     if rline:
-                        print(f'sending AI reasoning: PRIVMSG {communicationsLineName} :AI Reasoning: {rline}', flush=True)
-                        self.send(f'PRIVMSG {communicationsLineName} :\x02AI Reasoning\x02: {rline}\r\n')
+                        print(f'sending AI reasoning: PRIVMSG {target} :AI Reasoning: {rline}', flush=True)
+                        self.send(f'PRIVMSG {target} :\x02AI Reasoning\x02: {rline}\r\n')
                     time.sleep(2)
 
             # Truncate for IRC (max ~400 chars to be safe)
@@ -1011,10 +1014,10 @@ class IrcBich(BichBot):
             	if not line:
             	    continue
             	while len(line)>0 and ACC<=MAX:
-            		print(f'sending AI resp: PRIVMSG {communicationsLineName} :AI: {line[:SZ]} {"(trimmed)" if ACC+SZ>MAX else ""} {str(random())}', flush=True)
+            		print(f'sending AI resp: PRIVMSG {target} :AI: {line[:SZ]} {"(trimmed)" if ACC+SZ>MAX else ""} {str(random())}', flush=True)
 
             		# Send response (synchronous send from thread)
-            		self.send(f'PRIVMSG {communicationsLineName} :\x02AI\x02: {line[:SZ]} {"(trimmed)" if ACC+SZ>MAX else ""} {str(random())}\r\n')
+            		self.send(f'PRIVMSG {target} :\x02AI\x02: {line[:SZ]} {"(trimmed)" if ACC+SZ>MAX else ""} {str(random())}\r\n')
             		time.sleep(2)
             		if len(line)>=SZ:
             			line=line[SZ:]
@@ -1022,14 +1025,14 @@ class IrcBich(BichBot):
             		else:
             			ACC=ACC+len(line)
             			line=""	            	
-            print(f"Sent AI response to {name} in {communicationsLineName}", flush=True)
+            	print(f"Sent AI response to {name} via private chat", flush=True)
 
         except Exception as e:
             print(f"Error in AI thread for {name}: {e}", flush=True)
             import traceback
             traceback.print_exc()
             try:
-                self.send(f'PRIVMSG {communicationsLineName} :\x02AI Error\x02: {str(e)}\r\n')
+                self.send(f'PRIVMSG {target} :\x02AI Error\x02: {str(e)}\r\n')
             except:
                 pass
 
@@ -1042,28 +1045,27 @@ class IrcBich(BichBot):
             print(f"maybe_ai_command_async p3", flush=True)
             return False
 
-        # Check for !ai command
-        if ( ':!ai ' not in data and ':!ии ' not in data):
+        # Get user info
+        name = sent_by.split('!')[0] if '!' in sent_by else sent_by
+
+        # Check for AI command aliases
+        msg_start = -1
+        for alias in AI_COMMAND_ALIASES:
+            candidate = data.find(':' + alias + ' ')
+            if candidate != -1:
+                msg_start = candidate
+                break
+        if msg_start == -1:
             print(f"maybe_ai_command_async p4, data='{data}'", flush=True)
             return False
 
         try:
             print(f"maybe_ai_command_async p5", flush=True)
-            # Extract the query after !ai
-            msg_start = data.find(':!ai')
-            if msg_start == -1:
-                msg_start = data.find(':!ии')
-            if msg_start == -1:
-                return False
-
-            # Extract query
-            query = data[msg_start + 4:].strip() # Skip ":!ai" 
+            # Extract the query after the alias
+            query = data[msg_start + 4:].strip() # Skip ":!xx"
             if not query:
-                await self.send_async(f'PRIVMSG {communicationsLineName} :Usage: !ai <your question>\r\n')
+                await self.send_async(f'PRIVMSG {name} :Usage: !ai <your question>\r\n')
                 return True
-
-            # Get user info
-            name = sent_by.split('!')[0] if '!' in sent_by else sent_by
 
             # Lazy initialize AI handler (must be done after fork)
             #self._ensure_ai_handler()
@@ -1078,6 +1080,8 @@ class IrcBich(BichBot):
             #    import random
             #    await self.send_async(f'PRIVMSG {communicationsLineName} :Error: ai_handler is not available: cannot connect to Java websocket server. {random.random()}\r\n')
             #    return True
+
+            await self.send_async(f'PRIVMSG {communicationsLineName} :Processing a query to AI, see the private chat.\r\n')
 
             # Submit AI call to thread pool and return immediately (fire-and-forget)
             self._executor.submit(

@@ -76,7 +76,7 @@ JAR_FILE=$(ls -1 ${PROJECT_ROOT}/customer_project/target/aisystem-*.jar 2>/dev/n
 
 echo "Starting JVM with JAR: ${JAR_FILE}"
 
-sudo chown user:user ${JAR_FILE}
+chown user:user ${JAR_FILE}
 
 if [ -z "${JAR_FILE}" ] || [ ! -f "${JAR_FILE}" ]; then
     echo "ERROR: Could not find built JAR in customer_project/target/"
@@ -99,10 +99,10 @@ echo export SPRING_DATASOURCE_USERNAME="${DB_USERNAME}"
 echo export SPRING_DATASOURCE_PASSWORD="${DB_PASSWORD}"
 echo export SPRING_FLYWAY_LOCATIONS="db/migration"
 
-echo "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE} sudo java -jar ${JAR_FILE} >/var/log/kdzbot_java_srv.log 2>&1 &"
+echo "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE} java -jar ${JAR_FILE} >/var/log/kdzbot_java_srv.log 2>&1 &"
 
-# Start the JVM with sudo, capturing the Java PID
-JVM_PID=$(sudo bash -c 'JAR_FILE="'"$JAR_FILE"'"
+# Start the JVM, capturing the Java PID
+JVM_PID=$(bash -c 'JAR_FILE="'"$JAR_FILE"'"
 SPRING_PROFILES_ACTIVE=prod \
 SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:15432/'"$DB_NAME"'" \
 SPRING_DATASOURCE_USERNAME="'"$DB_USERNAME"'" \
@@ -116,7 +116,7 @@ echo KDZBOT JVM log: /var/log/kdzbot_java_srv.log
 
 # Save PID for potential later kill
 echo "JVM started with PID: ${JVM_PID}"
-echo "${JVM_PID}" | sudo tee /tmp/kdzbot-backend-prod.pid >/dev/null
+echo "${JVM_PID}" | tee /tmp/kdzbot-backend-prod.pid >/dev/null
 
 #echo tail:
 #tail -f /var/log/kdzbot_java_srv.log
@@ -131,7 +131,7 @@ AUTH_URL="http://localhost:${AUTH_PORT}/health"
 
 for i in $(seq 1 180); do
     if curl -fsS "${BACKEND_URL}" >/dev/null 2>&1 && curl -fsS "${AUTH_URL}" >/dev/null 2>&1; then
-        sudo tail /var/log/kdzbot_java_srv.log
+        tail /var/log/kdzbot_java_srv.log
         echo ""
         echo "=============================================="
         echo "Backend and sidecars are ready."
@@ -140,13 +140,12 @@ for i in $(seq 1 180); do
         echo "=============================================="
         
         echo "Restarting KDZBOT py"
-        sudo systemctl restart greenbich
-        sudo systemctl status greenbich --no-pager
+        #systemctl status greenbich --no-pager
         echo "Done."
         exit 0
     fi
     #clear
-    sudo tail /var/log/kdzbot_java_srv.log
+    tail /var/log/kdzbot_java_srv.log
     sleep 1
 done
 

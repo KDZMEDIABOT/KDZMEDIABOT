@@ -578,9 +578,9 @@ class BichBot:
         self.sendmsg(to_addr, f"{botnick} курс - prints financial report")
         self.sendmsg(to_addr, f"!!q <searchstr> or !!q <quoteid> - search quotes")
         self.sendmsg(to_addr, f"!!aq <quotetext> - add a quote")
-        self.sendmsg(to_addr, f"!ai or !ии talk with an AI")
-        self.sendmsg(to_addr, f"!tasks - lists running AI tasks")
-        self.sendmsg(to_addr, f"!kill <task_id> or !kill * - kills a specific task or all tasks")
+        self.sendmsg(to_addr, f"!ии/!ai talk with an AI")
+        #self.sendmsg(to_addr, f"TBD !tasks - lists running AI tasks")
+        #self.sendmsg(to_addr, f"TBD!kill <task_id> or !kill * - kills a specific task or all tasks")
         self.sendmsg(to_addr, f"!к or !k translate from rhfrjpz,hbi")
         self.sendmsg(to_addr, f"!help - prints help")
 
