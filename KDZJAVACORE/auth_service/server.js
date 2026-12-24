@@ -126,10 +126,22 @@ async function adminFetchFromGenericBackend(path, method = 'GET', body = null, b
     headers,
     body: body ? JSON.stringify(body) : undefined,
   });
-  const payload = response.headers.get('content-type')?.includes('application/json')
-    ? await response.json()
-    : {};
+  const payload = await readJsonPayload(response);
   return { ok: response.ok, status: response.status, payload };
+}
+
+// Reads a JSON payload defensively: 204/empty or non-JSON bodies must not blow up
+// the passthrough (a bare `response.json()` throws on an empty body).
+async function readJsonPayload(response) {
+  const contentType = response.headers.get('content-type');
+  if (!contentType?.includes('application/json')) {
+    return {};
+  }
+  try {
+    return await response.json();
+  } catch (error) {
+    return {};
+  }
 }
 
 async function adminFetchFromGenericBackend2(path, method = 'GET', body = null, bearerToken = null, csrfToken = null) {
@@ -145,9 +157,7 @@ async function adminFetchFromGenericBackend2(path, method = 'GET', body = null, 
     headers,
     body: body,
   });
-  const payload = response.headers.get('content-type')?.includes('application/json')
-    ? await response.json()
-    : {};
+  const payload = await readJsonPayload(response);
   return { ok: response.ok, status: response.status, payload: payload };
 }
 
@@ -649,6 +659,65 @@ app.use((req, res, next) => {
       return res.status(response.status).json(payload);
     } catch (error) {
       console.error('LLM endpoints passthrough error:', error);
+      return res.status(502).json({ error: 'Backend unavailable' });
+    }
+  });
+
+  // Passthrough to Java backend for LLM endpoints (single endpoint by id)
+  app.put('/api/llm-endpoints/:id', async (req, res) => {
+    const endpointId = Number(req.params.id);
+    console.log('/api/llm-endpoints/:id PUT', endpointId);
+    if (!Number.isFinite(endpointId)) {
+      return res.status(400).json({ error: 'Invalid endpoint id' });
+    }
+    const userId = req.query.userId;
+    try {
+      const bearerToken = null;
+      const csrfToken = req.headers['x-xsrf-token'];
+      const payload1 = req.headers['content-type']?.includes('application/json')
+        ? await req.body
+        : {};
+      const response = await adminFetchFromGenericBackend2(
+        `/api/llm-endpoints/${endpointId}${userId !== undefined ? `?userId=${userId}` : ''}`,
+        'PUT',
+        JSON.stringify(payload1),
+        bearerToken,
+        csrfToken
+      );
+      const payload = await response.payload;
+      return res.status(response.status).json(payload);
+    } catch (error) {
+      console.error('LLM endpoint update passthrough error:', error);
+      return res.status(502).json({ error: 'Backend unavailable' });
+    }
+  });
+
+  // Passthrough to Java backend for LLM endpoints (delete single endpoint by id)
+  app.delete('/api/llm-endpoints/:id', async (req, res) => {
+    const endpointId = Number(req.params.id);
+    console.log('/api/llm-endpoints/:id DELETE', endpointId);
+    if (!Number.isFinite(endpointId)) {
+      return res.status(400).json({ error: 'Invalid endpoint id' });
+    }
+    const userId = req.query.userId;
+    try {
+      const bearerToken = null;
+      const csrfToken = req.headers['x-xsrf-token'];
+      const response = await adminFetchFromGenericBackend2(
+        `/api/llm-endpoints/${endpointId}${userId !== undefined ? `?userId=${userId}` : ''}`,
+        'DELETE',
+        null,
+        bearerToken,
+        csrfToken
+      );
+      if (!response.ok && response.status !== 204) {
+        return res.status(response.status).json(
+          response.payload?.error ? { error: response.payload.error } : { error: 'Failed to delete endpoint' }
+        );
+      }
+      return res.status(204).send();
+    } catch (error) {
+      console.error('LLM endpoint delete passthrough error:', error);
       return res.status(502).json({ error: 'Backend unavailable' });
     }
   });
