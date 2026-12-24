@@ -576,7 +576,7 @@ class BichBot:
         self.sendmsg(to_addr, f"!price <symbol>[/<basesymbol>] - gets <symbol> price, e.g. !price BTC or !price BTC/RUB . <symbol> is Coinmarketcap crypto ticker, <basesymbol> is Coinmarketcap fiat ticker or crypto ticker.")
         self.sendmsg(to_addr, f"!c or !calc <formula>, <formula> might include 'price' '(' <CRYPTO> '/' <CRYPTOFIAT> ')' via Coinmarketcap")
         self.sendmsg(to_addr, f"{botnick} курс - prints financial report")
-        self.sendmsg(to_addr, f"!!q <searchstr> or !!q <quoteid> - search quotes")
+        self.sendmsg(to_addr, f"!!q/!q <searchstr>/<quoteid> - search quotes")
         self.sendmsg(to_addr, f"!!aq <quotetext> - add a quote")
         self.sendmsg(to_addr, f"!ии/!ai talk with an AI")
         #self.sendmsg(to_addr, f"TBD !tasks - lists running AI tasks")
@@ -878,7 +878,7 @@ class BichBot:
                 self.print_usage(communicationsLineName, bot_nick)
 
     def getQuotesFileName(self, isQuoteSetOne):
-        if isQuoteSetOne: return 'magi_quotes.json'
+        if isQuoteSetOne: return 'mq.json'
         else: return 'greenbich_quotes.json'
 
     def write_quotes(self, isQuoteSetOne):
@@ -1057,15 +1057,15 @@ class BichBot:
         cmdtok = tok_msg.split(" ")
         if len(cmdtok) < 1: return False
         cmd = cmdtok[0]
-        if cmd == "!!aq": # or cmd == "!aq":
+        if cmd == "!!aq" or cmd == "!aq":
             if self.grantCommand(sent_by, commLineName):
                 self.add_quote(tok1, commLineName, cmd == "!aq")
                 return True
-        if cmd == "!!lq" or cmd == "!!ql": # or cmd == "!lq" or cmd == '!ql':
+        if cmd == "!!lq" or cmd == "!!ql" or cmd == "!lq" or cmd == '!ql':
             if self.grantCommand(sent_by, commLineName):
                 self.print_last_quote(tok1, cmd == "!lq" or cmd == '!ql')
                 return True
-        if re.search("^!!q(\\d+)*$", cmd): # or re.search("^!q(\\d+)*$", cmd):
+        if re.search("^!!q(\\d+)*$", cmd) or re.search("^!q(\\d+)*$", cmd):
             if self.grantCommand(sent_by, commLineName):
                 self.print_spec_quote(tok1,tok_msg)
                 return True
