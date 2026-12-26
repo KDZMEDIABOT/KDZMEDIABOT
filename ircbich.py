@@ -43,11 +43,13 @@ except ImportError:
     AiCommandHandler = None
 
 from abstractbich import BichBot
+from irc_context import (
+    AI_COMMAND_ALIASES,
+    IrcContextBuffer,
+    parse_ai_command,
+    parse_privmsg_line,
+)
 
-
-AI_CONTEXT_SIZE=40
-
-AI_COMMAND_ALIASES = ['!ии', '!ИИ', '!иИ', '!Ии', '!ai', '!Ai', '!aI', '!AI']
 
 class IrcBich(BichBot):
 
@@ -75,8 +77,35 @@ class IrcBich(BichBot):
 
         self.master_secret = settings.settings('master_secret')
 
+        # Structured per-channel IRC history used as LLM context.
+        self.irc_context = IrcContextBuffer(
+            storage_path=self._get_ai_context_file()
+        )
+
         # Async executor for socket operations
         self._executor = ThreadPoolExecutor(max_workers=2)
+
+    def _irc_context_channel(self, target, nick):
+        """Use the peer nick for private chats and the channel name for channels."""
+        if (target and self.botName
+                and str(target).casefold() == str(self.botName).casefold()):
+            return nick
+        return target
+
+    def _record_irc_incoming(self, target, nick, text):
+        channel = self._irc_context_channel(target, nick)
+        self.irc_context.add_message(channel, nick, text)
+
+    def _record_irc_outgoing(self, line):
+        parsed = parse_privmsg_line(line)
+        if parsed is None:
+            return
+        _, target, text = parsed
+        self.irc_context.add_message(target, self.botName, text)
+
+    def _render_irc_context(self, target, nick, query):
+        channel = self._irc_context_channel(target, nick)
+        return self.irc_context.render_context(channel, nick, query)
 
     async def recv_async(self, bufsize=81920):
         """Async wrapper for socket recv using thread pool."""
@@ -88,6 +117,8 @@ class IrcBich(BichBot):
 
     async def send_async(self, msg):
         """Async wrapper for socket send using thread pool."""
+        if msg is not None:
+            self._record_irc_outgoing(msg)
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(
             self._executor,
@@ -305,11 +336,8 @@ class IrcBich(BichBot):
     # Function shortening of ic.self.send.  
     def send(self, msg):
         print(f"TX: {msg}")
-        if msg is not None: 
-            self.aiContext.append(f'KDZBot sent: {msg}')
-            if len(self.aiContext)>AI_CONTEXT_SIZE:
-                self.aiContext=self.aiContext[1:]
-            self._save_ai_context()
+        if msg is not None:
+            self._record_irc_outgoing(msg)
 
         retval = self.irc_socket.send(bytes(msg, 'utf-8'))
         return retval
@@ -510,11 +538,14 @@ class IrcBich(BichBot):
 
                     where_message = "unknown_where"
                     
-                    if message is not None: 
-                        self.aiContext.append(f'{sent_by} sent via {communicationsLineName}: {message}')
-                        if len(self.aiContext)>AI_CONTEXT_SIZE:
-                            self.aiContext=self.aiContext[1:]
-                        self._save_ai_context()
+                    if message is not None:
+                        # The current AI command is passed separately as
+                        # Current message and is never part of the history.
+                        if parse_ai_command(message, AI_COMMAND_ALIASES) is None:
+                            incoming_nick = sent_by.split('!', 1)[0]
+                            self._record_irc_incoming(
+                                communicationsLineName, incoming_nick, message
+                            )
 
                     if self.enableother1 or self.connection_setting_or_None("enable_krako_translation"):
                         # print(__file__, "krako test")
@@ -826,7 +857,7 @@ class IrcBich(BichBot):
                     self.maybe_print_calc(self.botName, data)
                     self.maybe_print_help(self.botName, data)
                     self.maybe_print_search(self.botName, data, sent_by)
-                    if await self.maybe_ai_command_async(data, sent_by, communicationsLineName):
+                    if await self.maybe_ai_command_async(data, sent_by, communicationsLineName, message):
                         print("maybe_ai_command_async() returned True, continuing loop", flush=True)
                         continue
                     if await self.maybe_task_command_async(data, sent_by, communicationsLineName):
@@ -1036,7 +1067,7 @@ class IrcBich(BichBot):
             except:
                 pass
 
-    async def maybe_ai_command_async(self, data, sent_by, communicationsLineName):
+    async def maybe_ai_command_async(self, data, sent_by, communicationsLineName, message=None):
         """Handle !ai command for IRC. Fire-and-forget - returns immediately, response sent from thread."""
         print(f"maybe_ai_command_async p1: entered", flush=True)
 
@@ -1048,38 +1079,33 @@ class IrcBich(BichBot):
         # Get user info
         name = sent_by.split('!')[0] if '!' in sent_by else sent_by
 
-        # Check for AI command aliases
-        msg_start = -1
-        for alias in AI_COMMAND_ALIASES:
-            candidate = data.find(':' + alias + ' ')
-            if candidate != -1:
-                msg_start = candidate
-                break
-        if msg_start == -1:
+        if message is None:
+            parsed = parse_privmsg_line(data)
+            if parsed is None:
+                return False
+            source, target, parsed_message = parsed
+            message = parsed_message
+            if not name and source:
+                name = source
+            if communicationsLineName is None:
+                communicationsLineName = target
+
+        query = parse_ai_command(message, AI_COMMAND_ALIASES)
+        if query is None:
             print(f"maybe_ai_command_async p4, data='{data}'", flush=True)
             return False
 
         try:
             print(f"maybe_ai_command_async p5", flush=True)
-            # Extract the query after the alias
-            query = data[msg_start + 4:].strip() # Skip ":!xx"
             if not query:
                 await self.send_async(f'PRIVMSG {name} :Usage: !ai <your question>\r\n')
                 return True
 
-            # Lazy initialize AI handler (must be done after fork)
-            #self._ensure_ai_handler()
-
-            #if self.ai_handler is None:
-            #    print(f"maybe_ai_command_async p2.1: self.ai_handler is None", flush=True)
-            #    import random
-            #    await self.send_async(f'PRIVMSG {communicationsLineName} :Error: ai_handler isNone: cannot connect to Java websocket server. {random.random()}\r\n')
-            #    return True
-            #if not self.ai_handler.is_available():
-            #    print(f"maybe_ai_command_async p2.2: not self.ai_handler.is_available()", flush=True)
-            #    import random
-            #    await self.send_async(f'PRIVMSG {communicationsLineName} :Error: ai_handler is not available: cannot connect to Java websocket server. {random.random()}\r\n')
-            #    return True
+            # Build the request context before sending the acknowledgement,
+            # so that acknowledgement is not part of this request's history.
+            ai_context = self._render_irc_context(
+                communicationsLineName, name, query
+            )
 
             await self.send_async(f'PRIVMSG {communicationsLineName} :Processing a query to AI, see the private chat.\r\n')
 
@@ -1091,7 +1117,7 @@ class IrcBich(BichBot):
                 name,  # user_id
                 communicationsLineName,  # channel
                 'irc',  # platform
-                self.aiContext.copy()  # ai_context (copy to avoid mutation issues)
+                [ai_context]  # one user message: transcript + current query
             )
             print(f"AI request submitted for {name}, returning immediately", flush=True)
             return True

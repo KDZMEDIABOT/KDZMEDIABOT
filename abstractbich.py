@@ -89,9 +89,6 @@ class BichBot:
         self.measurementRur2 = self.gnome1rur
         self.quotes_array = []
         self.quotes_array1 = []
-        # Load aiContext from file if it exists
-        self.aiContext = self._load_ai_context()
-
         # Don't initialize AI handler here - this runs before multiprocessing fork
         # and WebSocket connections don't survive fork. Initialize lazily later.
         self.ai_handler = None
@@ -101,30 +98,6 @@ class BichBot:
     def _get_ai_context_file(self):
         """Get the file path for persisting aiContext"""
         return self.AI_CONTEXT_FILE
-
-    def _load_ai_context(self):
-        """Load aiContext from file if it exists"""
-        import os
-        file_path = self._get_ai_context_file()
-        if os.path.exists(file_path):
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    if isinstance(data, list):
-                        return data
-            except (json.JSONDecodeError, IOError) as e:
-                print(f"ai_context_load_error: {e}")
-        return []
-
-    def _save_ai_context(self):
-        """Save aiContext to file"""
-        import os
-        file_path = self._get_ai_context_file()
-        try:
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(self.aiContext, f, ensure_ascii=False, indent=2)
-        except IOError as e:
-            print(f"ai_context_save_error: {e}")
 
     def _ensure_ai_handler(self):
         """Lazy initialization of AI handler - must be called after fork."""
